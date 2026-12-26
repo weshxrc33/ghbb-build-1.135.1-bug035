@@ -1,0 +1,28 @@
+name: Build Monite dylib FAST
+on:
+  workflow_dispatch:
+jobs:
+  build-monite:
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Theos
+        run: |
+          export THEOS="$HOME/theos"
+          if [ ! -d "$THEOS" ]; then git clone --recursive https://github.com/theos/theos.git "$THEOS"; fi
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          xcodebuild -version || true
+      - name: Build Monite.dylib
+        run: |
+          set -euo pipefail
+          cd dylib/monite
+          make clean package FINALPACKAGE=1 FOR_RELEASE=1
+          ls -lh packages/
+      - name: Upload Monite.dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: Monite-dylib-fast
+          path: dylib/monite/packages/*.dylib
+          if-no-files-found: warn
