@@ -3452,7 +3452,8 @@ static void StartOfflineMoniteBootstrap(void) {
 
 __attribute__((constructor))
 static void INIT_PATCH_NAME(void) {
-    bs_bypass_install();
+    /* O constructor(101) do BSBypass instala o bypass antes deste (101 < padrao).
+       Nao chamar bs_bypass_install() aqui de novo. */
     g_plan = "pro";
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{

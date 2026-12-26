@@ -73,8 +73,29 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                 size_t slot_count = sect->size / sizeof(void *);
                 size_t available = dysymtab->nindirectsyms - sect->reserved1;
                 if (slot_count > available) slot_count = available;
+                if (slot_count == 0) continue;
 
-                if (!bs_protect(slots, sect->size, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) {
+                /* Origem primeiro: resolver o endereco REAL via dlsym antes de
+                   tocar no slot. Slots lazy nao-resolvidos contem o endereco
+                   do stub do dyld; capturar isso como "original" faz todo hook
+                   chamar o stub de volta (loop/recursao) e fechar na hora. */
+                for (size_t slot = 0; slot < slot_count; slot++) {
+                    uint32_t symbol_index = indices[slot];
+                    if (symbol_index == INDIRECT_SYMBOL_LOCAL || symbol_index == INDIRECT_SYMBOL_ABS) continue;
+                    if (symbol_index >= symtab->nsyms) continue;
+                    uint32_t strx = symbols[symbol_index].n_un.n_strx;
+                    if (strx >= symtab->strsize) continue;
+                    const char *name = strings + strx;
+                    for (int b = 0; b < count; b++) {
+                        if (strcmp(name, bindings[b].symbol) != 0) continue;
+                        if (bindings[b].original && !*bindings[b].original) {
+                            void *real = dlsym(RTLD_DEFAULT, bindings[b].symbol);
+                            if (real) *bindings[b].original = real;
+                        }
+                    }
+                }
+
+                if (!bs_protect(slots, slot_count * sizeof(void *), VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) {
                     continue;
                 }
                 for (size_t slot = 0; slot < slot_count; slot++) {
@@ -88,14 +109,13 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                     const char *name = strings + strx;
                     for (int b = 0; b < count; b++) {
                         if (strcmp(name, bindings[b].symbol) != 0) continue;
-                        if (bindings[b].original && !*bindings[b].original) {
-                            *bindings[b].original = slots[slot];
-                        }
                         slots[slot] = bindings[b].replacement;
                         patched++;
                     }
                 }
-                bs_protect(slots, sect->size, VM_PROT_READ);
+                /* Restaurar exatamente o span alterado; nunca READ puro
+                   (secoes non-lazy podem exigir READ|WRITE originais). */
+                bs_protect(slots, slot_count * sizeof(void *), VM_PROT_READ | VM_PROT_WRITE);
             }
         }
         command = (const void *)((const uint8_t *)command + command->cmdsize);

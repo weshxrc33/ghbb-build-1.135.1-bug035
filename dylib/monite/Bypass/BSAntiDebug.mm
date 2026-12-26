@@ -198,22 +198,6 @@ static bool bs_class_is_ours(Class candidate) {
     return address >= g_own_low && address < g_own_high;
 }
 
-static int (*orig_class_list)(Class *, int);
-static int hook_class_list(Class *buffer, int count) {
-    int total = orig_class_list ? orig_class_list(buffer, count) : 0;
-    if (total <= 0 || !buffer) return total;
-    int kept = 0;
-    for (int index = 0; index < total; index++) {
-        Class candidate = buffer[index];
-        if (!candidate) continue;
-        const char *name = class_getName(candidate);
-        if (name && (strncmp(name, "Monite", 6) == 0 || strncmp(name, "BS", 2) == 0)) continue;
-        if (bs_class_is_ours(candidate)) continue;
-        buffer[kept++] = candidate;
-    }
-    return kept;
-}
-
 static NSDictionary *(*orig_process_info_env)(id, SEL);
 static NSDictionary *hook_process_info_env(id self, SEL _cmd) {
     NSDictionary *env = orig_process_info_env ? orig_process_info_env(self, _cmd) : nil;
@@ -285,7 +269,6 @@ int bs_install_antidebug(void) {
         {"_dyld_get_image_name", (void *)hook_image_name, (void **)&orig_image_name},
         {"_dyld_get_image_header", (void *)hook_image_header, (void **)&orig_image_header},
         {"_dyld_get_image_vmaddr_slide", (void *)hook_image_slide, (void **)&orig_image_slide},
-        {"objc_getClassList", (void *)hook_class_list, (void **)&orig_class_list},
         {"objc_getClass", (void *)hook_objc_getClass, (void **)&orig_objc_getClass},
         {"SecCodeCheckValidity", (void *)hook_sec_check, (void **)&orig_sec_check},
         {"SecStaticCodeCheckValidity", (void *)hook_sec_static_check, (void **)&orig_sec_static_check},
