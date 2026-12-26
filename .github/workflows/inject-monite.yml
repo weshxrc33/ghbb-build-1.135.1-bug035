@@ -1,0 +1,59 @@
+name: Inject Monite into IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  inject:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout (builder only, source not inspected)
+        uses: actions/checkout@v4
+
+      - name: Install ldid
+        run: |
+          if ! command -v ldid >/dev/null 2>&1; then
+            brew install ldid || true
+          fi
+          if ! command -v ldid >/dev/null 2>&1; then
+            curl -fL -o /tmp/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_arm64 || true
+            chmod +x /tmp/ldid || true
+            sudo mv /tmp/ldid /usr/local/bin/ldid || true
+          fi
+          command -v ldid && ldid -h 2>&1 | head -n 5 || true
+
+      - name: Fetch base IPA (bug035 mirror found on GitHub)
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 -o Free.Fire_1.135.1.ipa \
+            "https://github.com/yhayarifox/Ghbb/releases/download/fixed-1.135.1-bug035/FreeFire-BlackSword-1.135.1.ipa"
+          ls -lh Free.Fire_1.135.1.ipa
+
+      - name: Fetch Monite.dylib (from previous successful run artifact)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p monite-dylib
+          # baixa o artefato Monite-dylib do run 51871033308
+          gh run download 51871033308 -R "$GITHUB_REPOSITORY" -n Monite-dylib -D monite-dylib
+          ls -lhR monite-dylib
+          file monite-dylib/Monite.dylib
+
+      - name: Inject with make_ipa.py and verify
+        run: |
+          set -euo pipefail
+          python3 builder/make_ipa.py \
+            --ipa Free.Fire_1.135.1.ipa \
+            --dylib monite-dylib/Monite.dylib \
+            --out FreeFire-BlackSword-1.135.1.ipa \
+            --ldid "$(command -v ldid)"
+          python3 builder/verify_ipa.py FreeFire-BlackSword-1.135.1.ipa
+          ls -lh *.ipa
+
+      - name: Upload final IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: FreeFire-BlackSword-1.135.1-FINAL
+          path: FreeFire-BlackSword-1.135.1.ipa
+          if-no-files-found: error
