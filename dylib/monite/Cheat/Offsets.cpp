@@ -30,18 +30,21 @@ uintptr_t Offsets::Transform_GetPosition = 0x8da9f3c;
 uintptr_t Offsets::GetAnimator = 0;
 uintptr_t Offsets::Physics_Raycast = 0x8e12f68;
 uintptr_t Offsets::set_aim = 0x5b1c3e0;
-uintptr_t Offsets::HipPosition = 0x6A8;
+// 1.135.1 (dump.cs + UnityFramework): bones sao ITransformNode em 0x718+.
+// GetHipTF retorna o campo 0x728; GetHeadTF retorna 0x720.
+uintptr_t Offsets::HipPosition = 0x728;
 uintptr_t Offsets::LeftShoulderPosition = 0x708;
 uintptr_t Offsets::RightShoulderPosition = 0x710;
 uintptr_t Offsets::LeftAnklePosition = 0x6D8;
 uintptr_t Offsets::RightAnklePosition = 0x6E0;
 uintptr_t Offsets::LeftToePosition = 0x6E8;
 uintptr_t Offsets::RightToePosition = 0x6F0;
-uintptr_t Offsets::LeftHandPosition = 0x720;
-uintptr_t Offsets::RightHandPosition = 0x718;
-uintptr_t Offsets::RightForeArmPosition = 0x728;
-uintptr_t Offsets::LeftForeArmPosition = 0x730;
-uintptr_t Offsets::CameraMain = 0x3E8;
+uintptr_t Offsets::LeftHandPosition = 0x718;
+uintptr_t Offsets::RightHandPosition = 0x720;
+uintptr_t Offsets::RightForeArmPosition = 0x730;
+uintptr_t Offsets::LeftForeArmPosition = 0x738;
+// Player.MainCameraTransform // 0x460 (0x3E8 virou LazyDictionary na 1.135.1)
+uintptr_t Offsets::CameraMain = 0x460;
 uintptr_t Offsets::IsClientBot = 0x4A0;
 uintptr_t Offsets::IsAvatarInit = 0x4C0;
 uintptr_t Offsets::MatchPlayers = 0x148;
@@ -101,11 +104,14 @@ uintptr_t Offsets::Weapon_InitWarmup = 0;
 uintptr_t Offsets::DamageMessage_Ctor = 0;
 uintptr_t Offsets::StopFire = 0x5b9b590;
 
-uintptr_t Offsets::Player_AimQuaternion = 0x614;
-uintptr_t Offsets::Player_AimCounter = 0x810;
+// SetAimRotation (0x5b1c3e0) grava o Quaternion em 0x68C e incrementa 0x890
+// (CallSetAimRotationCount). 0x614/0x810 sao de outra versao.
+uintptr_t Offsets::Player_AimQuaternion = 0x68C;
+uintptr_t Offsets::Player_AimCounter = 0x890;
 
 uintptr_t Offsets::Match_State = 0xCC;
-uintptr_t Offsets::HeadPosition = 0x6A0;
+// GetHeadTF retorna o ITransformNode em 0x720 (0x6A0 virou FDAJGPHKDCE).
+uintptr_t Offsets::HeadPosition = 0x720;
 uintptr_t Offsets::Weapon_CheckParams = 0;
 
 uintptr_t Offsets::LocalPlayer_PlayerAttributes = 0x768;
@@ -119,8 +125,11 @@ uintptr_t Offsets::get_CurrentLocalPlayer = 0x5db83e4;
 uintptr_t Offsets::Transform_INTERNAL_GetPosition = 0x8da9fa0;
 
 uintptr_t Offsets::GetNickname = 0x5b15af4;
-uintptr_t Offsets::NeckPosition = 0x6B0;
-uintptr_t Offsets::Player_AnimSystem = 0x760;
+// Sem campo de pescoco confirmado na 1.135.1: 0 = usa interpolacao cabeca->quadril.
+uintptr_t Offsets::NeckPosition = 0;
+// 0x760 hoje e um ITransformNode (nao e o AnimSystem antigo).
+uintptr_t Offsets::Player_AnimSystem = 0;
 uintptr_t Offsets::RaycastHit_GetCollider = 0x8e1eec8;
 uintptr_t Offsets::IsLocalObservered = 0x5af7b8c;
-uintptr_t Offsets::SilentAim_VTableMethod = 0x5C59B94;
+// Handler do silent na 1.135.1: HFCAFDGAPDF (slot 17 = KLJIHCJNJBO em OCIEGFPKLOD).
+uintptr_t Offsets::SilentAim_VTableMethod = 0x6163D98;

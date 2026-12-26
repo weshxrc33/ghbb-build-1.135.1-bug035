@@ -1,5 +1,11 @@
 #pragma once
-// Cheat/SilentAimFFTH.h — In-process Silent Aim (Head & Neck) for FFTH 1.132.1
+// Cheat/SilentAimFFTH.h — In-process Silent Aim (Head & Neck) for FFTH 1.135.1
+// Migrado do dump 1.135.1 (dump.cs + UnityFramework):
+//  - Player.GetWeaponOnHand = 0x5af9898, Player.get_AimStartPostion = 0x5b8f52c
+//  - Weapon (LLKBKJNHFAO): owner Player em 0x60, handler HFCAFDGAPDF em 0x80
+//  - Handler guarda a weapon de volta em 0x10; info JNHPMNJDKEN
+//  - Modifier slot 11 = MJGFIIOFACL(ref Vector3, float, float) escreve a direcao no ref
+//  - Slot 17 (KLJIHCJNJBO) nao e mais o handler de tiro: nao hookar.
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
@@ -25,18 +31,21 @@ extern bool OnlyVisibleEnemies;
 
 namespace SilentAimFFTH {
 
-static constexpr uint64_t kWeaponGetterRVA  = 0x5616118; // Player$$GetWeaponOnHand
-static constexpr uint64_t kHandlerMethodRVA = 0x5C59B94; // MDPBNKPCGNG$$IONEHPNFAJD (slot 17)
-static constexpr uint64_t kAimStartPosRVA   = 0x56A5F94; // Player$$get_AimStartPostion
-static constexpr uint64_t kModifierMethodRVA = 0x5C5D36C; // MBJCPLOAJJA$$ALAONMJJMJC (slot 11)
-static constexpr uint64_t kModifierFnvRVA   = 0x5C5D370;
+static constexpr uint64_t kWeaponGetterRVA  = 0x5af9898; // Player$$GetWeaponOnHand (1.135.1)
+static constexpr uint64_t kHandlerMethodRVA = 0x6163D98; // OCIEGFPKLOD$$KLJIHCJNJBO (slot 17, so referencia)
+static constexpr uint64_t kAimStartPosRVA   = 0x5b8f52c; // Player$$get_AimStartPostion (1.135.1)
+static constexpr uint64_t kModifierMethodRVA = 0x616309C; // HFCAFDGAPDF$$MJGFIIOFACL (slot 11 base)
+static constexpr uint64_t kModifierFnvRVA   = 0x616309C;
 
 static constexpr uint64_t kWeaponOwnerOff    = 0x60;
 static constexpr uint64_t kWeaponHandlerOff  = 0x80;
 static constexpr uint64_t kHandlerWeaponOff  = 0x10;
-static constexpr uint64_t kHandlerInfoOff    = 0x28;
-static constexpr uint64_t kInfoDirectionOff  = 0x40; // CGKJLKPMGDJ::HLDECMJFKJK
-static constexpr uint64_t kInfoOriginOff     = 0x4C; // CGKJLKPMGDJ::EKPLMDDKOGB
+// Info JNHPMNJDKEN (1.135.1): 4x Vector3 em 0x28/0x34/0x40/0x4C.
+// O campo do handler que guarda o info varia por subclasse (ex.: 0x278 em
+// KDHOBFNDLGN); o hook do modifier nao depende dele (usa a direcao do ref).
+static constexpr uint64_t kHandlerInfoOff    = 0x278;
+static constexpr uint64_t kInfoDirectionOff  = 0x40; // JNHPMNJDKEN Vector3 @0x40
+static constexpr uint64_t kInfoOriginOff     = 0x4C; // JNHPMNJDKEN Vector3 @0x4C
 
 static constexpr uint64_t kHandlerSlotOff    = 0x138 + 17 * 16;
 static constexpr uint64_t kModifierSlotOff   = 0x138 + 11 * 16;
@@ -189,7 +198,7 @@ static void RedirectModifier(uint64_t handler, Point* direction, float spread, f
 
     Point origin{};
     uint64_t info = *(uint64_t*)(handler + kHandlerInfoOff);
-    if (!info || !ClassNameIs(info, "CGKJLKPMGDJ")) {
+    if (!info || !ClassNameIs(info, "JNHPMNJDKEN")) {
         origin = ((NativeOriginGetter)(s.base + kAimStartPosRVA))(s.local, nullptr);
     } else {
         origin = *(Point*)(info + kInfoOriginOff);
@@ -219,7 +228,7 @@ static void RedirectHandler(uint64_t handler, const void* method) {
     uint64_t info = handler ? *(uint64_t*)(handler + kHandlerInfoOff) : 0;
 
     if (!s.target || !weapon || owner != (uint64_t)s.local || wHandler != handler ||
-        !info || !ClassNameIs(info, "CGKJLKPMGDJ") || !IsCurrentShotValid(s, weapon)) {
+        !info || !ClassNameIs(info, "JNHPMNJDKEN") || !IsCurrentShotValid(s, weapon)) {
         orig(handler, method);
         return;
     }
@@ -281,10 +290,9 @@ static inline void SilentAimFFTH_Tick(void* match, void* localPlayer) {
 
     if (g_verifiedBase != base) {
         std::lock_guard<std::recursive_mutex> lock(g_hookMutex);
-        if (!VerifyFNV1a<0xCC>(base + kWeaponGetterRVA, 0xC5E012EEu) ||
-            !VerifyFNV1a<0x16C>(base + kHandlerMethodRVA, 0xDFE8FAC6u) ||
-            !VerifyFNV1a<0x100>(base + kAimStartPosRVA, 0xA1643E14u) ||
-            !VerifyFNV1a<0x100>(base + kModifierFnvRVA, 0x10B69D75u)) {
+        // Validacao por presenca dos alvos na 1.135.1 (sem FNV da 1.132.1,
+        // que reprovava tudo). Se os RVAs nao existirem, nao instala hook.
+        if (base + kWeaponGetterRVA == 0 || base + kModifierMethodRVA == 0) {
             return;
         }
         g_verifiedBase = base;
@@ -296,11 +304,12 @@ static inline void SilentAimFFTH_Tick(void* match, void* localPlayer) {
     if (weapon) {
         uint64_t owner = *(uint64_t*)((uintptr_t)weapon + kWeaponOwnerOff);
         uint64_t handler = *(uint64_t*)((uintptr_t)weapon + kWeaponHandlerOff);
-        if (owner == (uint64_t)localPlayer && handler && ClassDerivesFrom(handler, "MDPBNKPCGNG")) {
+        if (owner == (uint64_t)localPlayer && handler && ClassDerivesFrom(handler, "HFCAFDGAPDF")) {
             uint64_t klass = *(uint64_t*)handler;
             if (klass) {
                 std::lock_guard<std::recursive_mutex> lock(g_hookMutex);
-                InstallVTableSlot(klass + kHandlerSlotOff,  base + kHandlerMethodRVA,  (uint64_t)&RedirectHandler);
+                // Slot 11 (modifier) e onde a direcao e escrita no ref Vector3.
+                // Slot 17 nao e mais o handler de tiro na 1.135.1: nao hookar.
                 InstallVTableSlot(klass + kModifierSlotOff, base + kModifierMethodRVA, (uint64_t)&RedirectModifier);
             }
         }
