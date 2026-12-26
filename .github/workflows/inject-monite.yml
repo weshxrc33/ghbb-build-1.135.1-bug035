@@ -31,13 +31,19 @@ jobs:
 
       - name: Fetch Monite.dylib (from previous successful run artifact)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          THEOS: ${{ env.THEOS }}
         run: |
           set -euo pipefail
+          export THEOS="$HOME/theos"
+          if [ ! -d "$THEOS" ]; then
+            git clone --recursive https://github.com/theos/theos.git "$THEOS"
+          fi
+          cd dylib/monite
+          make clean package FINALPACKAGE=1 FOR_RELEASE=1
+          cd ../..
           mkdir -p monite-dylib
-          # baixa o artefato Monite-dylib do run 51871033308
-          gh run download 51871033308 -R "$GITHUB_REPOSITORY" -n Monite-dylib -D monite-dylib
-          ls -lhR monite-dylib
+          cp dylib/monite/packages/Monite.dylib monite-dylib/Monite.dylib
+          ls -lh monite-dylib
           file monite-dylib/Monite.dylib
 
       - name: Inject with make_ipa.py and verify
