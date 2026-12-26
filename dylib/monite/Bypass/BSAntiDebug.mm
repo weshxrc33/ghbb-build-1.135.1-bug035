@@ -6,6 +6,7 @@
 #include "BSRebind.h"
 
 #include <dlfcn.h>
+#include <errno.h>
 #include <ifaddrs.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
@@ -16,6 +17,7 @@
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
+#include <pthread.h>
 
 #ifndef PT_DENY_ATTACH
 #define PT_DENY_ATTACH 31
@@ -58,7 +60,7 @@ static int hook_statfs(const char *path, struct statfs *buffer) {
 }
 
 static pid_t (*orig_fork)(void);
-static pid_t hook_fork(void) { return -1; }
+static pid_t hook_fork(void) { errno = EACCES; return -1; }
 
 static int (*orig_getifaddrs)(struct ifaddrs **);
 static int hook_getifaddrs(struct ifaddrs **list) {
@@ -86,8 +88,9 @@ static intptr_t (*orig_image_slide)(uint32_t);
 static bool g_hidden_image[BS_MAX_IMAGES];
 static uint32_t g_hidden_total = 0;
 static uint32_t g_scan_count = 0;
+static pthread_mutex_t g_image_mask_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static void refresh_image_mask(void) {
+static void refresh_image_mask_locked(void) {
     if (!orig_image_count || !orig_image_name) return;
     uint32_t total = orig_image_count();
     if (total > BS_MAX_IMAGES) total = BS_MAX_IMAGES;
@@ -101,20 +104,32 @@ static void refresh_image_mask(void) {
     g_scan_count = total;
 }
 
+static void refresh_image_mask(void) {
+    pthread_mutex_lock(&g_image_mask_lock);
+    refresh_image_mask_locked();
+    pthread_mutex_unlock(&g_image_mask_lock);
+}
+
 static bool visible_index(uint32_t visible, uint32_t *raw) {
-    refresh_image_mask();
+    pthread_mutex_lock(&g_image_mask_lock);
+    refresh_image_mask_locked();
     uint32_t seen = 0;
+    bool found = false;
     for (uint32_t index = 0; index < g_scan_count; index++) {
         if (g_hidden_image[index]) continue;
-        if (seen == visible) { *raw = index; return true; }
+        if (seen == visible) { *raw = index; found = true; break; }
         seen++;
     }
-    return false;
+    pthread_mutex_unlock(&g_image_mask_lock);
+    return found;
 }
 
 static uint32_t hook_image_count(void) {
-    refresh_image_mask();
-    return g_scan_count - g_hidden_total;
+    pthread_mutex_lock(&g_image_mask_lock);
+    refresh_image_mask_locked();
+    uint32_t visible_count = g_scan_count - g_hidden_total;
+    pthread_mutex_unlock(&g_image_mask_lock);
+    return visible_count;
 }
 
 static const char *hook_image_name(uint32_t index) {
@@ -153,7 +168,7 @@ static void compute_own_range(void) {
                 break;
             }
         }
-        if (cursor->cmdsize == 0) return;
+        if (cursor->cmdsize < sizeof(struct load_command)) return;
         cursor = (const struct load_command *)((const uint8_t *)cursor + cursor->cmdsize);
     }
     if (slide == 0) return;
@@ -169,7 +184,7 @@ static void compute_own_range(void) {
                 if (stop > high) high = stop;
             }
         }
-        if (cursor->cmdsize == 0) return;
+        if (cursor->cmdsize < sizeof(struct load_command)) return;
         cursor = (const struct load_command *)((const uint8_t *)cursor + cursor->cmdsize);
     }
     g_own_low = low;
@@ -247,9 +262,10 @@ static void silence_datadome(void) {
         if (!cls) continue;
         unsigned int count = 0;
         Method *methods = class_copyMethodList(object_getClass(cls), &count);
+        if (!methods) continue;
         for (unsigned int method = 0; method < count; method++) {
             const char *name = sel_getName(method_getName(methods[method]));
-            if (strstr(name, "ddm_") || strstr(name, "captcha") || strstr(name, "validate")) {
+            if (name && (strstr(name, "ddm_") || strstr(name, "captcha") || strstr(name, "validate"))) {
                 method_setImplementation(methods[method], (IMP)noop_method);
             }
         }

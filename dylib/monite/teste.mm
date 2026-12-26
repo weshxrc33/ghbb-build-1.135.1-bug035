@@ -1717,11 +1717,9 @@ __attribute__((always_inline, visibility("hidden")))
 NSString *getPersistentUDID(void) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSString *udid = [defaults stringForKey:OBFNS("UDID")];
-    if (!udid || udid.length == 0) {
-        uint8_t shellcode[] = { 0x00,0x00,0x80,0xD2, 0xC0,0x03,0x5F,0xD6 };
-        void *exec = mmap(NULL, sizeof(shellcode), PROT_READ|PROT_WRITE|PROT_EXEC, MAP_ANON|MAP_PRIVATE, -1, 0);
-        if (exec != MAP_FAILED) { memcpy(exec, shellcode, sizeof(shellcode)); ((void(*)(void))exec)(); munmap(exec, sizeof(shellcode)); }
-    }
+    /* Removido: mmap RWX + shellcode (mov x0,0; ret) nao tinha efeito util
+       (retorno descartado) e pode ser negado/morto por W^X no iOS 26. */
+    (void)udid;
     return udid;
 }
 

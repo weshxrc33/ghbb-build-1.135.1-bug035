@@ -5,6 +5,7 @@
 #include <mach-o/nlist.h>
 #include <mach/mach.h>
 #include <string.h>
+#include <dlfcn.h>
 #include <stdint.h>
 
 static bool bs_protect(void *address, size_t size, vm_prot_t prot) {
@@ -21,7 +22,11 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
     const struct segment_command_64 *linkedit = NULL;
     int patched = 0;
 
+    const uint8_t *cmds_end = (const uint8_t *)(header + 1) + header->sizeofcmds;
     for (uint32_t index = 0; index < header->ncmds; index++) {
+        if ((const uint8_t *)command + sizeof(struct load_command) > cmds_end) break;
+        if (command->cmdsize < sizeof(struct load_command) ||
+            (const uint8_t *)command + command->cmdsize > cmds_end) break;
         if (command->cmd == LC_SYMTAB) symtab = (const void *)command;
         if (command->cmd == LC_DYSYMTAB) dysymtab = (const void *)command;
         if (command->cmd == LC_SEGMENT_64) {
@@ -32,6 +37,16 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
     }
     if (!symtab || !dysymtab || !linkedit) return 0;
 
+    /* Validar todos os offsets contra o tamanho real do __LINKEDIT antes de ler. */
+    {
+        uint64_t le_size = linkedit->filesize;
+        uint64_t sym_end = (uint64_t)symtab->symoff + (uint64_t)symtab->nsyms * sizeof(struct nlist_64);
+        uint64_t ind_end = (uint64_t)dysymtab->indirectsymoff + (uint64_t)dysymtab->nindirectsyms * sizeof(uint32_t);
+        if (symtab->symoff > le_size || sym_end > le_size || sym_end < symtab->symoff) return 0;
+        if (symtab->stroff > le_size) return 0;
+        if (dysymtab->indirectsymoff > le_size || ind_end > le_size || ind_end < dysymtab->indirectsymoff) return 0;
+    }
+
     const intptr_t base = (intptr_t)(linkedit->vmaddr - linkedit->fileoff) + slide;
     const struct nlist_64 *symbols = (const void *)(base + symtab->symoff);
     const char *strings = (const void *)(base + symtab->stroff);
@@ -39,9 +54,13 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
 
     command = (const void *)(header + 1);
     for (uint32_t index = 0; index < header->ncmds; index++) {
+        if ((const uint8_t *)command + sizeof(struct load_command) > cmds_end) break;
+        if (command->cmdsize < sizeof(struct load_command) ||
+            (const uint8_t *)command + command->cmdsize > cmds_end) break;
         if (command->cmd == LC_SEGMENT_64) {
             const struct segment_command_64 *segment = (const void *)command;
             const struct section_64 *sections = (const void *)(segment + 1);
+            if ((const uint8_t *)sections + (size_t)segment->nsects * sizeof(struct section_64) > cmds_end) continue;
             for (uint32_t s = 0; s < segment->nsects; s++) {
                 const struct section_64 *sect = &sections[s];
                 bool lazy = (sect->flags & SECTION_TYPE) == S_LAZY_SYMBOL_POINTERS;
@@ -63,7 +82,10 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                     if (symbol_index == INDIRECT_SYMBOL_LOCAL || symbol_index == INDIRECT_SYMBOL_ABS) {
                         continue;
                     }
-                    const char *name = strings + symbols[symbol_index].n_un.n_strx;
+                    if (symbol_index >= symtab->nsyms) continue;
+                    uint32_t strx = symbols[symbol_index].n_un.n_strx;
+                    if (strx >= symtab->strsize) continue;
+                    const char *name = strings + strx;
                     for (int b = 0; b < count; b++) {
                         if (strcmp(name, bindings[b].symbol) != 0) continue;
                         if (bindings[b].original && !*bindings[b].original) {
@@ -82,11 +104,21 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
 }
 
 int bs_rebind_symbols(BSBinding *bindings, int count) {
+    /* Nunca rebinda a propria imagem: evita que os stubs de _dyld_* do payload
+       sejam trocados pelos hooks e que orig_* aponte para o proprio hook. */
+    const struct mach_header *own_header = NULL;
+    {
+        Dl_info info;
+        if (dladdr((void *)bs_rebind_symbols, &info) && info.dli_fbase) {
+            own_header = (const struct mach_header *)info.dli_fbase;
+        }
+    }
     int total = 0;
     uint32_t images = _dyld_image_count();
     for (uint32_t index = 0; index < images; index++) {
         const struct mach_header *header = _dyld_get_image_header(index);
         if (!header || header->magic != MH_MAGIC_64) continue;
+        if (own_header && header == own_header) continue;
         if (header->filetype != MH_EXECUTE && header->filetype != MH_DYLIB &&
             header->filetype != MH_BUNDLE) {
             continue;

@@ -127,6 +127,8 @@ bool bs_unzip(const char *zip_path, const char *dest_dir) {
     uint16_t entries = rd16(map + eocd + 10);
     uint32_t cd_offset = rd32(map + eocd + 16);
 
+    if ((size_t)cd_offset >= size) { munmap(map, size); return false; }
+
     bool ok = true;
     size_t cursor = cd_offset;
     for (uint16_t index = 0; index < entries; index++) {
@@ -144,17 +146,19 @@ bool bs_unzip(const char *zip_path, const char *dest_dir) {
 
         char path[4096];
         if (name_len == 0 || name_len >= 3000) { ok = false; break; }
+        if (cursor + 46 + name_len > size) { ok = false; break; }
         snprintf(path, sizeof(path), "%s/%.*s", dest_dir, name_len, name);
 
         if (name[name_len - 1] == '/') {
             make_parents(path);
             mkdir(path, 0755);
         } else {
-            if (local_offset + 30 > size || rd32(map + local_offset) != 0x04034b50) { ok = false; break; }
+            if ((size_t)local_offset + 30 > size || rd32(map + local_offset) != 0x04034b50) { ok = false; break; }
             uint16_t local_name = rd16(map + local_offset + 26);
             uint16_t local_extra = rd16(map + local_offset + 28);
-            const uint8_t *payload = map + local_offset + 30 + local_name + local_extra;
-            if ((size_t)(payload - map) + compressed > size) { ok = false; break; }
+            size_t payload_off = (size_t)local_offset + 30 + local_name + local_extra;
+            if (payload_off > size || (size_t)compressed > size - payload_off) { ok = false; break; }
+            const uint8_t *payload = map + payload_off;
 
             mode_t mode = (mode_t)((external >> 16) & 0777);
             bool is_symlink = ((external >> 16) & 0xF000) == 0xA000;
@@ -191,7 +195,9 @@ bool bs_unzip(const char *zip_path, const char *dest_dir) {
         }
 
         g_extracted++;
-        cursor += 46 + name_len + extra_len + comment_len;
+        size_t advance = 46 + (size_t)name_len + extra_len + comment_len;
+        if (advance > size - cursor) { ok = false; break; }
+        cursor += advance;
     }
 
     munmap(map, size);
