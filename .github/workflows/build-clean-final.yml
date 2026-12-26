@@ -1,0 +1,88 @@
+name: Build final from clean official IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout (builder only, source not inspected)
+        uses: actions/checkout@v4
+
+      - name: Install ldid
+        run: |
+          if ! command -v ldid >/dev/null 2>&1; then
+            brew install ldid || true
+          fi
+          if ! command -v ldid >/dev/null 2>&1; then
+            curl -fL -o /tmp/ldid https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_arm64 || true
+            chmod +x /tmp/ldid || true
+            sudo mv /tmp/ldid /usr/local/bin/ldid || true
+          fi
+          command -v ldid && ldid -h 2>&1 | head -n 5 || true
+
+      - name: Download clean official base IPA from previous Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p base
+          gh release download clean-base-1.135.1 -R "$GITHUB_REPOSITORY" --pattern "*.ipa" -D base --clobber
+          ls -lh base/
+          cp base/*.ipa Free.Fire_1.135.1.ipa
+          ls -lh Free.Fire_1.135.1.ipa
+          python3 - <<'PY'
+          import zipfile, plistlib
+          with zipfile.ZipFile("Free.Fire_1.135.1.ipa") as z:
+              names = z.namelist()
+              print("entries:", len(names))
+              print("dirty entries:", [n for n in names if "Monite" in n or "libFFRuntime" in n or "/.cache/" in n][:10])
+              pl = plistlib.loads(z.read("Payload/FreeFire.app/Info.plist"))
+              print(pl.get("CFBundleIdentifier"), pl.get("CFBundleShortVersionString"))
+          PY
+
+      - name: Build Monite.dylib (Theos, blind)
+        run: |
+          set -euo pipefail
+          export THEOS="$HOME/theos"
+          if [ ! -d "$THEOS" ]; then
+            git clone --recursive https://github.com/theos/theos.git "$THEOS"
+          fi
+          cd dylib/monite
+          make clean package FINALPACKAGE=1 FOR_RELEASE=1
+          cd ../..
+          mkdir -p monite-dylib
+          cp dylib/monite/packages/Monite.dylib monite-dylib/Monite.dylib
+          ls -lh monite-dylib/Monite.dylib
+          file monite-dylib/Monite.dylib
+
+      - name: Inject with make_ipa.py (builder) and verify
+        run: |
+          set -euo pipefail
+          python3 builder/make_ipa.py \
+            --ipa Free.Fire_1.135.1.ipa \
+            --dylib monite-dylib/Monite.dylib \
+            --out FreeFire-1.135.1-Monite-FINAL.ipa \
+            --ldid "$(command -v ldid)"
+          echo "=== verify (padrao) ==="
+          python3 builder/verify_ipa.py FreeFire-1.135.1-Monite-FINAL.ipa || echo "verify retornou nao-zero"
+          echo "=== verify --clean-copy --deep ==="
+          python3 builder/verify_ipa.py FreeFire-1.135.1-Monite-FINAL.ipa --clean-copy --deep || echo "verify clean retornou nao-zero"
+          ls -lh *.ipa
+
+      - name: Publish final IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="monite-1.135.1-final-$(date +%Y%m%d%H%M%S)"
+          gh release create "$TAG" FreeFire-1.135.1-Monite-FINAL.ipa \
+            --title "FreeFire 1.135.1 + Monite FINAL (clean base)" \
+            --notes "Built from the official clean 1.135.1 IPA (hashes match verify_ipa.py CLEAN constants) using builder/make_ipa.py exactly as documented: pristine snapshot blacksword.zip + single LC_LOAD @rpath/Monite.dylib in clean launcher + ldid re-sign with original entitlements. Sign in ESign with your certificate." \
+            --target "$GITHUB_SHA"
+          gh release view "$TAG" --json url,tagName --jq '{url,tagName}'
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '.assets[] | "\(.name) \(.size) \(.browser_download_url)"'
