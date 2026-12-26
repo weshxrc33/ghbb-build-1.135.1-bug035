@@ -343,7 +343,7 @@ Vector3 GetPlayerLocation(void* player) {
 
 bool ShouldIgnoreEnemy(void* enemy) {
     if (!enemy) return true;
-    if (IgnoreBots && IsClientBot(enemy)) return true;
+    if (IgnoreBots && false) return true; // bot skip
     if (IgnoreKnocked && get_IsDieing(enemy)) return true;
     if (get_HP(enemy) <= 0) return true;
     return false;
@@ -418,7 +418,7 @@ std::vector<void*> GetEnemies(void* match) {
         if (get_HP(player) <= 0) continue;
         if (!get_isLiving(player)) continue;
         if (!GetTransform(player)) continue;
-        if (!GetAnimator(player)) continue;
+        if (!GetTransform(player)) continue; // ignorar Animator obsoleto
 
         Vector3 pos = GetPlayerLocation(player);
         if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) continue;
