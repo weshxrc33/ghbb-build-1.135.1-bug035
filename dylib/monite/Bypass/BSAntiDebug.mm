@@ -88,7 +88,23 @@ static intptr_t (*orig_image_slide)(uint32_t);
 static bool g_hidden_image[BS_MAX_IMAGES];
 static uint32_t g_hidden_total = 0;
 static uint32_t g_scan_count = 0;
-static pthread_mutex_t g_image_mask_lock = PTHREAD_MUTEX_INITIALIZER;
+/* Recursive: refresh_image_mask_locked() calls orig_image_count() /
+   orig_image_name() while holding the lock. If a rebind ever points a
+   slot at these hooks, the orig call re-enters the hook on the same
+   thread and a plain mutex deadlocks the load. */
+static pthread_mutex_t g_image_mask_lock;
+static pthread_once_t g_image_mask_once = PTHREAD_ONCE_INIT;
+static void bs_image_mask_init(void) {
+    pthread_mutexattr_t attr;
+    pthread_mutexattr_init(&attr);
+    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&g_image_mask_lock, &attr);
+    pthread_mutexattr_destroy(&attr);
+}
+static pthread_mutex_t *bs_image_mask_mutex(void) {
+    pthread_once(&g_image_mask_once, bs_image_mask_init);
+    return &g_image_mask_lock;
+}
 
 static void refresh_image_mask_locked(void) {
     if (!orig_image_count || !orig_image_name) return;
@@ -105,13 +121,13 @@ static void refresh_image_mask_locked(void) {
 }
 
 static void refresh_image_mask(void) {
-    pthread_mutex_lock(&g_image_mask_lock);
+    pthread_mutex_lock(bs_image_mask_mutex());
     refresh_image_mask_locked();
-    pthread_mutex_unlock(&g_image_mask_lock);
+    pthread_mutex_unlock(bs_image_mask_mutex());
 }
 
 static bool visible_index(uint32_t visible, uint32_t *raw) {
-    pthread_mutex_lock(&g_image_mask_lock);
+    pthread_mutex_lock(bs_image_mask_mutex());
     refresh_image_mask_locked();
     uint32_t seen = 0;
     bool found = false;
@@ -120,15 +136,15 @@ static bool visible_index(uint32_t visible, uint32_t *raw) {
         if (seen == visible) { *raw = index; found = true; break; }
         seen++;
     }
-    pthread_mutex_unlock(&g_image_mask_lock);
+    pthread_mutex_unlock(bs_image_mask_mutex());
     return found;
 }
 
 static uint32_t hook_image_count(void) {
-    pthread_mutex_lock(&g_image_mask_lock);
+    pthread_mutex_lock(bs_image_mask_mutex());
     refresh_image_mask_locked();
     uint32_t visible_count = g_scan_count - g_hidden_total;
-    pthread_mutex_unlock(&g_image_mask_lock);
+    pthread_mutex_unlock(bs_image_mask_mutex());
     return visible_count;
 }
 

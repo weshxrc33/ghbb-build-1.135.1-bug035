@@ -96,7 +96,7 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                     if (strx >= symtab->strsize) continue;
                     const char *name = strings + strx;
                     for (int b = 0; b < count; b++) {
-                        if (bs_name_match(name, bindings[b].symbol) != 0) continue;
+                        if (!bs_name_match(name, bindings[b].symbol)) continue;
                         if (bindings[b].original && !*bindings[b].original) {
                             void *real = dlsym(RTLD_DEFAULT, bindings[b].symbol);
                             if (real) *bindings[b].original = real;
@@ -117,7 +117,7 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                     if (strx >= symtab->strsize) continue;
                     const char *name = strings + strx;
                     for (int b = 0; b < count; b++) {
-                        if (bs_name_match(name, bindings[b].symbol) != 0) continue;
+                        if (!bs_name_match(name, bindings[b].symbol)) continue;
                         slots[slot] = bindings[b].replacement;
                         patched++;
                     }
