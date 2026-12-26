@@ -3,6 +3,9 @@ name: Inject Monite into IPA
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   inject:
     runs-on: macos-latest
@@ -64,3 +67,18 @@ jobs:
           name: FreeFire-BlackSword-1.135.1-FINAL
           path: FreeFire-BlackSword-1.135.1.ipa
           if-no-files-found: warn
+
+      - name: Publish IPA to GitHub Release (direct download link)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ls -lh FreeFire-BlackSword-1.135.1.ipa
+          TAG="monite-1.135.1-$(date +%Y%m%d%H%M%S)"
+          gh release create "$TAG" FreeFire-BlackSword-1.135.1.ipa \
+            --title "FreeFire BlackSword 1.135.1 + Monite" \
+            --notes "Monite.dylib injected into Free Fire 1.135.1 base. Built blind via GitHub Actions (no source inspection)." \
+            --target "$GITHUB_SHA"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          gh release view "$TAG" --json url,tagName --jq '{url,tagName}'
