@@ -14,6 +14,15 @@ static bool bs_protect(void *address, size_t size, vm_prot_t prot) {
     return vm_protect(mach_task_self(), page, span, false, prot) == KERN_SUCCESS;
 }
 
+/* Nomes na symtab do Mach-O tem prefixo '_' (ex.: "_open"); os bindings sao
+   registrados sem underscore ("open"). Comparar ignorando UM '_' inicial
+   dos dois lados, senao nenhum hook casa e nada e patcheado. */
+static bool bs_name_match(const char *a, const char *b) {
+    if (a[0] == '_') a++;
+    if (b[0] == '_') b++;
+    return strcmp(a, b) == 0;
+}
+
 static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                            BSBinding *bindings, int count) {
     const struct load_command *command = (const void *)(header + 1);
@@ -87,7 +96,7 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                     if (strx >= symtab->strsize) continue;
                     const char *name = strings + strx;
                     for (int b = 0; b < count; b++) {
-                        if (strcmp(name, bindings[b].symbol) != 0) continue;
+                        if (bs_name_match(name, bindings[b].symbol) != 0) continue;
                         if (bindings[b].original && !*bindings[b].original) {
                             void *real = dlsym(RTLD_DEFAULT, bindings[b].symbol);
                             if (real) *bindings[b].original = real;
@@ -108,7 +117,7 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                     if (strx >= symtab->strsize) continue;
                     const char *name = strings + strx;
                     for (int b = 0; b < count; b++) {
-                        if (strcmp(name, bindings[b].symbol) != 0) continue;
+                        if (bs_name_match(name, bindings[b].symbol) != 0) continue;
                         slots[slot] = bindings[b].replacement;
                         patched++;
                     }
