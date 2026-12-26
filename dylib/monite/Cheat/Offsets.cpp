@@ -33,20 +33,26 @@ uintptr_t Offsets::set_aim = 0x5b1c3e0;
 // 1.135.1 (dump.cs + UnityFramework): bones sao ITransformNode em 0x718+.
 // GetHipTF retorna o campo 0x728; GetHeadTF retorna 0x720.
 uintptr_t Offsets::HipPosition = 0x728;
-uintptr_t Offsets::LeftShoulderPosition = 0x708;
-uintptr_t Offsets::RightShoulderPosition = 0x710;
-uintptr_t Offsets::LeftAnklePosition = 0x6D8;
-uintptr_t Offsets::RightAnklePosition = 0x6E0;
-uintptr_t Offsets::LeftToePosition = 0x6E8;
-uintptr_t Offsets::RightToePosition = 0x6F0;
-uintptr_t Offsets::LeftHandPosition = 0x718;
-uintptr_t Offsets::RightHandPosition = 0x720;
-uintptr_t Offsets::RightForeArmPosition = 0x730;
-uintptr_t Offsets::LeftForeArmPosition = 0x738;
+// Ossos restantes: o bloco ITransformNode 0x718-0x7B0 existe, mas o dump nao
+// nomeia qual campo e ombro/mao/antebraco/tornozelo/dedo. Sem prova semantica
+// ficam 0: GetBonePositionSafe retorna Zero e o skeleton simplesmente nao
+// desenha esses segmentos (em vez de desenhar osso errado).
+uintptr_t Offsets::LeftShoulderPosition = 0;
+uintptr_t Offsets::RightShoulderPosition = 0;
+uintptr_t Offsets::LeftAnklePosition = 0;
+uintptr_t Offsets::RightAnklePosition = 0;
+uintptr_t Offsets::LeftToePosition = 0;
+uintptr_t Offsets::RightToePosition = 0;
+uintptr_t Offsets::LeftHandPosition = 0;
+uintptr_t Offsets::RightHandPosition = 0;
+uintptr_t Offsets::RightForeArmPosition = 0;
+uintptr_t Offsets::LeftForeArmPosition = 0;
 // Player.MainCameraTransform // 0x460 (0x3E8 virou LazyDictionary na 1.135.1)
 uintptr_t Offsets::CameraMain = 0x460;
-uintptr_t Offsets::IsClientBot = 0x4A0;
-uintptr_t Offsets::IsAvatarInit = 0x4C0;
+// Player.IsClientBot // 0x518 (dump.cs; 0x4A0 hoje e ulong JCPOONIFNID)
+uintptr_t Offsets::IsClientBot = 0x518;
+// get_IsAvatarInitialized le o bool em 0x538 (disasm 0x5b1683c: ldrb [x19,#0x538])
+uintptr_t Offsets::IsAvatarInit = 0x538;
 uintptr_t Offsets::MatchPlayers = 0x148;
 uintptr_t Offsets::Transform_INTERNAL_SetPosition = 0x8daa078;
 uintptr_t Offsets::get_IsWalking = 0x5b20900;
@@ -61,7 +67,8 @@ uintptr_t Offsets::LocalSpectator = 0x108;
 uintptr_t Offsets::ObserverIsInited = 0;
 uintptr_t Offsets::SpectatorIsInited = 0;
 uintptr_t Offsets::IsObserverTarget = 0;
-uintptr_t Offsets::IsPendingRevive = 0xA6C;
+// get_IsPendingRevive: ldrb w0, [x0,#0xb04] (disasm 0x5b1dde4)
+uintptr_t Offsets::IsPendingRevive = 0xB04;
 
 uintptr_t Offsets::IsFiringPlayer = 0x5b05490;
 uintptr_t Offsets::GetWeaponOnHand = 0x5af9898;
@@ -114,7 +121,8 @@ uintptr_t Offsets::Match_State = 0xCC;
 uintptr_t Offsets::HeadPosition = 0x720;
 uintptr_t Offsets::Weapon_CheckParams = 0;
 
-uintptr_t Offsets::LocalPlayer_PlayerAttributes = 0x768;
+// PlayerAttributes PPDMHPONIEF // 0x7E8 (get_Attributes le [x19,#0x7e8])
+uintptr_t Offsets::LocalPlayer_PlayerAttributes = 0x7E8;
 uintptr_t Offsets::PlayerAttributes_DamageModule = 0;
 
 uintptr_t Offsets::GetHipTF = 0x5bb5ee4;
@@ -127,8 +135,9 @@ uintptr_t Offsets::Transform_INTERNAL_GetPosition = 0x8da9fa0;
 uintptr_t Offsets::GetNickname = 0x5b15af4;
 // Sem campo de pescoco confirmado na 1.135.1: 0 = usa interpolacao cabeca->quadril.
 uintptr_t Offsets::NeckPosition = 0;
-// 0x760 hoje e um ITransformNode (nao e o AnimSystem antigo).
-uintptr_t Offsets::Player_AnimSystem = 0;
+// NewPlayerAnimationSystemComponent FCJAEEBIPPK // 0x7E0
+// (get_NewAnimComponent le [x19,#0x7e0]). 0x760 hoje e um ITransformNode.
+uintptr_t Offsets::Player_AnimSystem = 0x7E0;
 uintptr_t Offsets::RaycastHit_GetCollider = 0x8e1eec8;
 uintptr_t Offsets::IsLocalObservered = 0x5af7b8c;
 // Handler do silent na 1.135.1: HFCAFDGAPDF (slot 17 = KLJIHCJNJBO em OCIEGFPKLOD).

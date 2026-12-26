@@ -35,19 +35,18 @@ static constexpr uint64_t kWeaponGetterRVA  = 0x5af9898; // Player$$GetWeaponOnH
 static constexpr uint64_t kHandlerMethodRVA = 0x6163D98; // OCIEGFPKLOD$$KLJIHCJNJBO (slot 17, so referencia)
 static constexpr uint64_t kAimStartPosRVA   = 0x5b8f52c; // Player$$get_AimStartPostion (1.135.1)
 static constexpr uint64_t kModifierMethodRVA = 0x616309C; // HFCAFDGAPDF$$MJGFIIOFACL (slot 11 base)
-static constexpr uint64_t kModifierFnvRVA   = 0x616309C;
+// Unico override do slot 11 no dump: OIMHMHBKIHL$$MJGFIIOFACL.
+// As outras subclasses herdam a base, entao o vtable slot delas ja aponta
+// para 0x616309C. Instalar nas duas classes cobre os dois casos.
+static constexpr uint64_t kModifierOverrideRVA = 0x616D288; // OIMHMHBKIHL$$MJGFIIOFACL
 
 static constexpr uint64_t kWeaponOwnerOff    = 0x60;
 static constexpr uint64_t kWeaponHandlerOff  = 0x80;
 static constexpr uint64_t kHandlerWeaponOff  = 0x10;
-// Info JNHPMNJDKEN (1.135.1): 4x Vector3 em 0x28/0x34/0x40/0x4C.
-// O campo do handler que guarda o info varia por subclasse (ex.: 0x278 em
-// KDHOBFNDLGN); o hook do modifier nao depende dele (usa a direcao do ref).
-static constexpr uint64_t kHandlerInfoOff    = 0x278;
-static constexpr uint64_t kInfoDirectionOff  = 0x40; // JNHPMNJDKEN Vector3 @0x40
-static constexpr uint64_t kInfoOriginOff     = 0x4C; // JNHPMNJDKEN Vector3 @0x4C
+// NAO ler handler+0x278: esse offset e o campo IEFKFCPGDGH da subclasse
+// KDHOBFNDLGN, nao existe em todos os handlers. O hook do modifier usa
+// apenas a origem do jogador (get_AimStartPostion) e reescreve o ref Vector3.
 
-static constexpr uint64_t kHandlerSlotOff    = 0x138 + 17 * 16;
 static constexpr uint64_t kModifierSlotOff   = 0x138 + 11 * 16;
 
 struct Point {
@@ -123,7 +122,6 @@ static std::atomic<bool> g_enabled{false};
 static uint64_t g_verifiedBase = 0;
 static std::vector<VTableHookRecord> g_records;
 
-using NativeHandler  = void (*)(uint64_t handler, const void* method);
 using NativeModifier = void (*)(uint64_t handler, Point* dir, float spread, float range, const void* method);
 using NativeWeaponGetter = void* (*)(void* player, const void* method);
 using NativeOriginGetter = Point (*)(void* player, const void* method);
@@ -197,61 +195,12 @@ static void RedirectModifier(uint64_t handler, Point* direction, float spread, f
     if (owner != (uint64_t)s.local || wHandler != handler || !IsCurrentShotValid(s, weapon)) return;
 
     Point origin{};
-    uint64_t info = *(uint64_t*)(handler + kHandlerInfoOff);
-    if (!info || !ClassNameIs(info, "JNHPMNJDKEN")) {
-        origin = ((NativeOriginGetter)(s.base + kAimStartPosRVA))(s.local, nullptr);
-    } else {
-        origin = *(Point*)(info + kInfoOriginOff);
-        if (!Finite(origin)) {
-            origin = ((NativeOriginGetter)(s.base + kAimStartPosRVA))(s.local, nullptr);
-        }
-    }
+    origin = ((NativeOriginGetter)(s.base + kAimStartPosRVA))(s.local, nullptr);
+    if (!Finite(origin)) return;
 
     Point desired{};
     if (Finite(*direction) && Toward(origin, s.aimPoint, desired)) {
         *direction = desired;
-    }
-}
-
-static void RedirectHandler(uint64_t handler, const void* method) {
-    std::lock_guard<std::recursive_mutex> lock(g_hookMutex);
-    uint64_t klass = handler ? *(uint64_t*)handler : 0;
-    auto orig = (NativeHandler)LookupOriginal(klass, kHandlerSlotOff);
-    if (!orig) return;
-
-    Snapshot s;
-    { std::lock_guard<std::mutex> sl(g_snapMutex); s = g_snap; }
-
-    uint64_t weapon = handler ? *(uint64_t*)(handler + kHandlerWeaponOff) : 0;
-    uint64_t owner = weapon ? *(uint64_t*)(weapon + kWeaponOwnerOff) : 0;
-    uint64_t wHandler = weapon ? *(uint64_t*)(weapon + kWeaponHandlerOff) : 0;
-    uint64_t info = handler ? *(uint64_t*)(handler + kHandlerInfoOff) : 0;
-
-    if (!s.target || !weapon || owner != (uint64_t)s.local || wHandler != handler ||
-        !info || !ClassNameIs(info, "JNHPMNJDKEN") || !IsCurrentShotValid(s, weapon)) {
-        orig(handler, method);
-        return;
-    }
-
-    Point origin = *(Point*)(info + kInfoOriginOff);
-    Point desired{};
-    if (!Toward(origin, s.aimPoint, desired)) {
-        orig(handler, method);
-        return;
-    }
-
-    Point* dirPtr = (Point*)(info + kInfoDirectionOff);
-    Point origDir = *dirPtr;
-    bool changed = Finite(origDir) && !(origDir == desired);
-    if (changed) *dirPtr = desired;
-
-    orig(handler, method);
-
-    if (changed && *(uint64_t*)(handler + kHandlerInfoOff) == info &&
-        *(uint64_t*)(handler + kHandlerWeaponOff) == weapon) {
-        if (*dirPtr == desired) {
-            *dirPtr = origDir;
-        }
     }
 }
 
@@ -305,12 +254,17 @@ static inline void SilentAimFFTH_Tick(void* match, void* localPlayer) {
         uint64_t owner = *(uint64_t*)((uintptr_t)weapon + kWeaponOwnerOff);
         uint64_t handler = *(uint64_t*)((uintptr_t)weapon + kWeaponHandlerOff);
         if (owner == (uint64_t)localPlayer && handler && ClassDerivesFrom(handler, "HFCAFDGAPDF")) {
+            std::lock_guard<std::recursive_mutex> lock(g_hookMutex);
+            // Slot 11 (modifier) e onde a direcao e escrita no ref Vector3.
+            // Slot 17 nao e mais o handler de tiro na 1.135.1: nao hookar.
+            // Instala na classe do handler atual (base herdada ou override).
             uint64_t klass = *(uint64_t*)handler;
             if (klass) {
-                std::lock_guard<std::recursive_mutex> lock(g_hookMutex);
-                // Slot 11 (modifier) e onde a direcao e escrita no ref Vector3.
-                // Slot 17 nao e mais o handler de tiro na 1.135.1: nao hookar.
-                InstallVTableSlot(klass + kModifierSlotOff, base + kModifierMethodRVA, (uint64_t)&RedirectModifier);
+                uint64_t cur = *(uint64_t*)(klass + kModifierSlotOff);
+                if (cur == base + kModifierMethodRVA || cur == base + kModifierOverrideRVA ||
+                    cur == (uint64_t)&RedirectModifier) {
+                    InstallVTableSlot(klass + kModifierSlotOff, cur, (uint64_t)&RedirectModifier);
+                }
             }
         }
     }

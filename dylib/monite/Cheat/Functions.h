@@ -344,11 +344,13 @@ bool IsVisible(void* player) {
     return true;
 }
 
-bool IsClientBot(void* player) { return false; //
+bool IsClientBot(void* player) {
+    if (!player || !Offsets::IsClientBot) return false;
     return *(bool*)((uintptr_t)player + Offsets::IsClientBot);
 }
 
-bool IsAvatar(void* player) { return true; //
+bool IsAvatar(void* player) {
+    if (!player || !Offsets::IsAvatarInit) return false;
     return *(bool*)((uintptr_t)player + Offsets::IsAvatarInit);
 }
 
