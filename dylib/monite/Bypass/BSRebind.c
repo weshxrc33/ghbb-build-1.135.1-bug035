@@ -98,7 +98,12 @@ static int bs_rebind_image(const struct mach_header_64 *header, intptr_t slide,
                     for (int b = 0; b < count; b++) {
                         if (!bs_name_match(name, bindings[b].symbol)) continue;
                         if (bindings[b].original && !*bindings[b].original) {
-                            void *real = dlsym(RTLD_DEFAULT, bindings[b].symbol);
+                            /* dlsym no Darwin adiciona um '_' ao nome; bindings
+                               registrados como "_dyld_*" virariam "__dyld_*"
+                               e nunca resolveriam, deixando orig_* NULL. */
+                            const char *dsym = bindings[b].symbol;
+                            if (dsym[0] == '_') dsym++;
+                            void *real = dlsym(RTLD_DEFAULT, dsym);
                             if (real) *bindings[b].original = real;
                         }
                     }
